@@ -1,6 +1,5 @@
 data "aws_ami" "ubuntu" {
   most_recent = true
-  state       = "available"
   owners      = ["self"]
 
   filter {
@@ -12,8 +11,13 @@ data "aws_ami" "ubuntu" {
     name   = "virtualization-type"
     values = ["hvm"]
   }
+
+  filter {
+    name   = "state"
+    values = ["available"]
+  }
 }
 
-data "aws_ec2_managed_prefix_list" "perfix" {
+data "aws_ec2_managed_prefix_list" "s3" {
   name = "com.amazonaws.${var.region}.s3"
 }

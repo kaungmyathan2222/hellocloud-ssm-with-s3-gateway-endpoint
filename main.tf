@@ -97,7 +97,14 @@ resource "aws_vpc_security_group_egress_rule" "allow_all_traffic_ipv4" {
   from_port                    = 443
   ip_protocol                  = "tcp"
   to_port                      = 443
-  prefix_list_id               = data.aws_ec2_managed_prefix_list.perfix.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "allow_s3_prefix_list" {
+  security_group_id = aws_security_group.frontend-session-manager-sg.id
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.s3.id
+  from_port         = 443
+  ip_protocol       = "tcp"
+  to_port           = 443
 }
 
 resource "aws_vpc_endpoint" "s3" {
@@ -157,6 +164,41 @@ resource "aws_instance" "instance" {
   instance_type          = var.instance_type
   subnet_id              = aws_subnet.main.id
   vpc_security_group_ids = [aws_security_group.frontend-session-manager-sg.id]
+
+  # The AMI has the agent stripped, so it must be fetched from S3 at first boot.
+  # Terraform infers no dependency on the endpoint here, and user_data runs
+  # exactly once: if the gateway endpoint's route is not in place yet, the
+  # download fails and nothing ever retries it. Unlike scenario 1, where the
+  # agent recovered on its own, this race does not self-heal.
+  depends_on = [aws_vpc_endpoint.s3]
+
+  user_data = <<-EOF
+    #!/bin/bash
+    exec > /var/log/user-data.log 2>&1
+    set -x
+
+    echo "$(date -Is) expecting this to fail — there is no IGW and no NAT:"
+    ping -c2 -W2 8.8.8.8 || echo "$(date -Is) no internet, as designed"
+
+    url="https://s3.${var.region}.amazonaws.com/amazon-ssm-${var.region}/latest/debian_amd64/amazon-ssm-agent.deb"
+
+    for i in $(seq 1 30); do
+      wget -q -O /tmp/amazon-ssm-agent.deb "$url" && break
+      echo "$(date -Is) attempt $i failed, retrying"
+      sleep 5
+    done
+
+    if [ ! -s /tmp/amazon-ssm-agent.deb ]; then
+      echo "$(date -Is) FAILED to download the agent from S3 — check the gateway endpoint route and the prefix list egress rule"
+      exit 1
+    fi
+
+    dpkg -i /tmp/amazon-ssm-agent.deb
+    systemctl enable --now amazon-ssm-agent
+    systemctl is-active amazon-ssm-agent
+    echo "$(date -Is) agent installed from S3 with no internet access"
+  EOF
+
   tags = {
     Name = "${var.project}-instance"
   }
