@@ -1,0 +1,24 @@
+# Terraform state — contains every attribute of every resource, keep out of git
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl.bak
+
+# Variable files may hold account-specific or sensitive values
+*.tfvars
+*.tfvars.json
+
+# Local overrides and CLI config
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+crash.log
+crash.*.log
+*.tfplan
+
+# Editor / OS
+.DS_Store
+*.swp
